@@ -12,3 +12,7 @@ class GitHubAPIError(IngestionError):
 
 class RateLimitError(GitHubAPIError):
     """GitHub rate limit would take too long to reset."""
+
+
+class LoadError(IngestionError):
+    """Writing to the database failed."""

@@ -5,6 +5,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from ingestion.exceptions import LoadError
+
 logger = logging.getLogger(__name__)
 
 UPSERT_SQL = """
@@ -21,6 +23,16 @@ UPSERT_SQL = """
 """
 
 
+def strip_null_chars(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {key: strip_null_chars(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [strip_null_chars(item) for item in value]
+    return value
+
+
 def to_row(repo: str, issue: dict[str, Any]) -> tuple[Any, ...]:
     return (
         issue["id"],
@@ -28,7 +40,7 @@ def to_row(repo: str, issue: dict[str, Any]) -> tuple[Any, ...]:
         issue["number"],
         "pull_request" in issue,
         datetime.fromisoformat(issue["updated_at"]),
-        Jsonb(issue),
+        Jsonb(strip_null_chars(issue)),
     )
 
 
@@ -36,7 +48,13 @@ def upsert_issues(conn: psycopg.Connection, repo: str, issues: list[dict[str, An
     if not issues:
         return 0
     rows = [to_row(repo, issue) for issue in issues]
-    with conn.cursor() as cur:
-        cur.executemany(UPSERT_SQL, rows)
+    try:
+        with conn.cursor() as cur:
+            cur.executemany(UPSERT_SQL, rows)
+    except psycopg.Error as exc:
+        ids = [issue["id"] for issue in issues]
+        raise LoadError(
+            f"Upsert failed for {repo} (issue ids {ids[0]}..{ids[-1]}): {exc}"
+        ) from exc
     logger.info("upserted rows", extra={"repo": repo, "rows": len(rows)})
     return len(rows)
