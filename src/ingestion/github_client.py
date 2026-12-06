@@ -6,12 +6,13 @@ from typing import Any
 
 import requests
 
-from ingestion.exceptions import GitHubAPIError
+from ingestion.exceptions import GitHubAPIError, RateLimitError
 
 logger = logging.getLogger(__name__)
 
 API_URL = "https://api.github.com"
 RETRYABLE_STATUS = {500, 502, 503, 504}
+RATE_LIMIT_STATUS = {403, 429}
 
 
 class GitHubClient:
@@ -21,12 +22,16 @@ class GitHubClient:
         timeout: float = 30.0,
         max_attempts: int = 5,
         backoff_base: float = 1.0,
+        max_rate_limit_wait: float = 3600.0,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.timeout = timeout
         self.max_attempts = max_attempts
         self.backoff_base = backoff_base
+        self.max_rate_limit_wait = max_rate_limit_wait
         self._sleep = sleep
+        self._clock = clock
         self.session = requests.Session()
         self.session.headers.update(
             {
@@ -74,6 +79,21 @@ class GitHubClient:
             else:
                 if response.status_code == 200:
                     return response
+                if response.status_code in RATE_LIMIT_STATUS:
+                    wait = self._rate_limit_wait(response)
+                    if wait is not None:
+                        if wait > self.max_rate_limit_wait:
+                            raise RateLimitError(
+                                f"Rate limit resets in {wait:.0f}s, "
+                                f"longer than max {self.max_rate_limit_wait:.0f}s"
+                            )
+                        logger.warning(
+                            "rate limited, waiting",
+                            extra={"url": url, "attempt": attempt, "wait_seconds": round(wait)},
+                        )
+                        self._sleep(wait)
+                        error = f"rate limited (HTTP {response.status_code})"
+                        continue
                 if response.status_code not in RETRYABLE_STATUS:
                     raise GitHubAPIError(
                         f"GitHub returned {response.status_code} for {url}: {response.text[:200]}"
@@ -96,3 +116,12 @@ class GitHubClient:
             self._sleep(delay)
 
         raise GitHubAPIError(f"Giving up on {url} after {self.max_attempts} attempts: {error}")
+
+    def _rate_limit_wait(self, response: requests.Response) -> float | None:
+        retry_after = response.headers.get("Retry-After")
+        if retry_after is not None:
+            return float(retry_after)
+        if response.headers.get("X-RateLimit-Remaining") == "0":
+            reset_at = float(response.headers.get("X-RateLimit-Reset", 0))
+            return max(reset_at - self._clock(), 0) + 1
+        return None

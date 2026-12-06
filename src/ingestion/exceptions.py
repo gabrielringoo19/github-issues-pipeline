@@ -8,3 +8,7 @@ class ConfigError(IngestionError):
 
 class GitHubAPIError(IngestionError):
     """GitHub API returned an unexpected response."""
+
+
+class RateLimitError(GitHubAPIError):
+    """GitHub rate limit would take too long to reset."""
