@@ -4,3 +4,7 @@ class IngestionError(Exception):
 
 class ConfigError(IngestionError):
     """A required setting is missing or invalid."""
+
+
+class GitHubAPIError(IngestionError):
+    """GitHub API returned an unexpected response."""
