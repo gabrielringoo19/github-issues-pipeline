@@ -1,0 +1,7 @@
+backfill_start: "2024-01-01T00:00:00Z"
+
+repos:
+  - apache/airflow
+  - dbt-labs/dbt-core
+  - duckdb/duckdb
+  - pola-rs/polars
