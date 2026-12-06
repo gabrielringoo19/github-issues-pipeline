@@ -41,6 +41,10 @@ Tabel `raw.ingestion_watermark` (`repo`, `last_updated_at`, `last_run_at`), satu
 Mulai **1 Januari 2024** (`config/repos.yaml`). Watermark kosong → pakai tanggal ini.
 Catatan teknis: `since` nyaring pakai `updated_at`, jadi yang ketarik = issue yang **berubah** sejak 2024-01-01 (termasuk issue lama yang masih disentuh).
 
+### Pembersihan di raw (satu-satunya)
+
+Karakter null `\u0000` dibuang dari semua string di `payload` sebelum disimpan. Postgres nggak bisa nyimpen karakter ini di `JSONB`/`TEXT` (ketemu di issue `duckdb/duckdb`, Des 2026). Selain ini, payload disimpan persis dari API.
+
 ## Config
 
 `.env` = rahasia + koneksi (nggak masuk Git). `config/repos.yaml` = daftar repo + tanggal backfill (masuk Git).
